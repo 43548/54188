@@ -21,7 +21,7 @@ pcall(function() CoreGui = game:GetService("CoreGui") end)
 -- CONFIG
 --============================================================
 local CFG = {
-    Title    = "BCNK",
+    Title    = "JX脚本",
     Subtitle = "Remote Loader | v2.2",
     Version  = "v2.2",
 
@@ -762,11 +762,10 @@ local function buildMain()
     end)
 
     local core = UI.Page("核心功能")
-    UI.Section(core, "任务")
-    UI.Toggle(core, {Text = "自动接取任务", Default = true})
-    UI.Toggle(core, {Text = "优先高收益任务", Default = true})
-    UI.Slider(core, {Text = "接取间隔", Min = 0, Max = 10, Default = 2, Suffix = " s"})
-    UI.Toggle(core, {Text = "安全模式（出租车）", Default = true})
+    UI.Slider(core, {Text = "速度", Min = 16, Max = 1000, Default = 16})
+    UI.Slider(core, {Text = "跳跃", Min = 50, Max = 200, Default = 50})
+    UI.Slider(core, {Text = "重力", Min = 0, Max = 196.2, Default = 196.2})
+    UI.Slider(core, {Text = "广角", Min = 20, Max = 120, Default = 70})
 
     return sg
 end
