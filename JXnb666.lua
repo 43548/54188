@@ -1,6 +1,6 @@
 -- 根据游戏ID加载不同的脚本
-if game.PlaceId == 7229780065 then
-    -- 游戏ID: 7229780065
+if game.PlaceId == 136431686349723 then
+    -- 游戏ID: 136431686349723
     loadstring(game:HttpGet("https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"))()
 
     -- 右下角弹窗：是否加载通用脚本
