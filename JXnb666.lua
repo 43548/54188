@@ -1,6 +1,36 @@
 -- 根据游戏ID加载不同的脚本
-if game.PlaceId == 136431686349723 then
-    -- 游戏ID: 136431686349723
+local function IsDarkDeception()
+    local DD_ID = 136431686349723
+
+    -- 大厅或宇宙ID直接命中
+    if game.PlaceId == DD_ID or game.GameId == DD_ID then
+        if game.PlaceId == DD_ID then
+            getgenv().__JX_DD_GAMEID = game.GameId
+        end
+        return true
+    end
+
+    -- 大厅跑过一次后，进1~6关用缓存的GameId识别
+    if getgenv().__JX_DD_GAMEID and game.GameId == getgenv().__JX_DD_GAMEID then
+        return true
+    end
+
+    -- 兜底：按游戏名识别
+    local ok, info = pcall(function()
+        return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId, Enum.InfoType.Game)
+    end)
+    if ok and info and info.Name then
+        local n = string.lower(info.Name)
+        if string.find(n, "dark deception", 1, true) or string.find(n, "黑暗欺骗", 1, true) then
+            return true
+        end
+    end
+
+    return false
+end
+
+if IsDarkDeception() then
+    -- 黑暗欺骗：加载专用脚本
     loadstring(game:HttpGet("https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"))()
 
     -- 右下角弹窗：是否加载通用脚本
@@ -57,6 +87,6 @@ if game.PlaceId == 136431686349723 then
         loadstring(game:HttpGet("https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"))()
     end)
 else
-    -- 其他服务器直接加载通用脚本，不弹窗
+    -- 其他服务器：直接加载通用脚本，不弹窗
     loadstring(game:HttpGet("https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"))()
 end
