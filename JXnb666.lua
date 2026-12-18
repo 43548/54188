@@ -1,13 +1,13 @@
 -- ============================================================
--- 独立加载器：右下角弹窗询问是否开启通用脚本（无全屏遮罩）
+-- 加载器：大厅+1~6关统一识别，右下角询问通用脚本
 -- ============================================================
-local DRAK_ID = 136431686349723
+local DRAK_LOBBY_PLACE_ID = 136431686349723
+local DRAK_GAME_ID = 0 -- 在大厅 F9 执行 print(game.PlaceId, game.GameId)，把第二个数字填这里
+
 local DRAK_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
 local COMMON_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 
-if getgenv().__JX_LOADER_RUNNING then
-    return
-end
+if getgenv().__JX_LOADER_RUNNING then return end
 getgenv().__JX_LOADER_RUNNING = true
 
 local Players = game:GetService("Players")
@@ -18,18 +18,12 @@ local function LoadRemote(url)
         return game:HttpGet(url .. "?t=" .. tostring(os.time()))
     end)
     if not ok or type(src) ~= "string" or src == "" then
-        return false, "下载失败: " .. tostring(src)
+        return false, "下载失败"
     end
-
     local fn, parseErr = loadstring(src)
-    if not fn then
-        return false, "解析失败: " .. tostring(parseErr)
-    end
-
+    if not fn then return false, "解析失败: " .. tostring(parseErr) end
     local ok2, runErr = pcall(fn)
-    if not ok2 then
-        return false, "执行失败: " .. tostring(runErr)
-    end
+    if not ok2 then return false, "执行失败: " .. tostring(runErr) end
     return true
 end
 
@@ -46,9 +40,7 @@ local function ShowCommonCorner()
     gui.IgnoreGuiInset = true
     gui.Parent = pg
 
-    -- 右下角小卡片，无全屏遮罩
     local panel = Instance.new("Frame")
-    panel.Name = "Panel"
     panel.AnchorPoint = Vector2.new(1, 1)
     panel.Position = UDim2.new(1, -16, 1, -16)
     panel.Size = UDim2.new(0, 280, 0, 108)
@@ -121,12 +113,17 @@ local function ShowCommonCorner()
     end)
 end
 
-if tonumber(game.PlaceId) == DRAK_ID then
+local placeId = tonumber(game.PlaceId)
+local gameId = tonumber(game.GameId)
+local isDrak = (placeId == DRAK_LOBBY_PLACE_ID)
+    or (DRAK_GAME_ID > 0 and gameId == DRAK_GAME_ID)
+
+if isDrak then
     local ok, err = LoadRemote(DRAK_URL)
     if ok then
         ShowCommonCorner()
     else
-        warn("[JX Loader] 服务器脚本加载失败: " .. tostring(err))
+        warn("[JX Loader] 黑暗欺骗脚本加载失败: " .. tostring(err))
     end
 else
     local ok, err = LoadRemote(COMMON_URL)
