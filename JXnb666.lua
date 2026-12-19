@@ -1,20 +1,19 @@
 -- loader.lua
 -- 运行位置：执行器客户端控制台 / 任意 LocalScript（loadstring 环境）
--- 依赖：game:HttpGet、loadstring（执行器注入）；Players 服务
--- 判定：PlaceId 精确 → game.Name 关键字 → Marketplace 官方体验名关键字
--- 命中黑暗欺骗 → 直接 loadRemote(DRAK_URL)
--- 未命中 → 右下角弹窗询问"是否开启通用脚本"，用户选开启才 loadRemote(JX1_URL)
+-- 依赖：game:HttpGet、loadstring（执行器注入）、Players
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 
 local PLACE_ID_WHITELIST = {
-    -- 可选：黑暗欺骗体验的 PlaceId 数字填这里，留空则只靠关键字匹配
+    -- 若大厅判定失败，把黑暗欺骗 PlaceId 数字填这里
+    -- 获取: 进大厅后控制台 print(game.PlaceId)
 }
 
 local KEYWORDS = {
     "dark deception",
     "darkdeception",
+    "dark_deception",
     "黑暗欺骗",
 }
 
@@ -43,7 +42,7 @@ local function isDarkDeceive()
     if ok and info and nameMatches(info.Name) then
         return true, "Marketplace.Name=" .. info.Name
     end
-    return false, "no match (game.Name=" .. tostring(game.Name) .. ")"
+    return false, "no match"
 end
 
 local function loadRemote(url)
@@ -65,7 +64,6 @@ local function loadRemote(url)
     return true
 end
 
--- ---------- 右下角确认弹窗 ----------
 local function promptUniversal(callback)
     local gui = Instance.new("ScreenGui")
     gui.Name = "LoaderPrompt"
@@ -75,8 +73,8 @@ local function promptUniversal(callback)
     gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 300, 0, 140)
-    frame.Position = UDim2.new(1, -320, 1, -160)
+    frame.Size = UDim2.new(0, 280, 0, 120)
+    frame.Position = UDim2.new(1, -300, 1, -140)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
     frame.BorderSizePixel = 0
     frame.Parent = gui
@@ -87,28 +85,15 @@ local function promptUniversal(callback)
     stroke.Thickness = 1.5
     stroke.Parent = frame
 
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -24, 0, 24)
-    title.Position = UDim2.new(0, 12, 0, 10)
-    title.BackgroundTransparency = 1
-    title.Text = "非黑暗欺骗服务器"
-    title.TextColor3 = Color3.fromRGB(230, 230, 240)
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 14
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = frame
-
     local body = Instance.new("TextLabel")
-    body.Size = UDim2.new(1, -24, 0, 44)
-    body.Position = UDim2.new(0, 12, 0, 36)
+    body.Size = UDim2.new(1, -24, 0, 40)
+    body.Position = UDim2.new(0, 12, 0, 16)
     body.BackgroundTransparency = 1
     body.Text = "是否开启通用脚本？"
-    body.TextColor3 = Color3.fromRGB(200, 200, 210)
-    body.Font = Enum.Font.Gotham
-    body.TextSize = 13
-    body.TextWrapped = true
-    body.TextXAlignment = Enum.TextXAlignment.Left
-    body.TextYAlignment = Enum.TextYAlignment.Top
+    body.TextColor3 = Color3.fromRGB(230, 230, 240)
+    body.Font = Enum.Font.GothamBold
+    body.TextSize = 15
+    body.TextXAlignment = Enum.TextXAlignment.Center
     body.Parent = frame
 
     local function makeBtn(text, xOff, bg, cb)
@@ -131,16 +116,13 @@ local function promptUniversal(callback)
     end
 
     makeBtn("开启", 0,   Color3.fromRGB(40, 140, 90), function() callback(true)  end)
-    makeBtn("关闭", 144, Color3.fromRGB(60, 60, 75),  function() callback(false) end)
+    makeBtn("关闭", 130, Color3.fromRGB(60, 60, 75),  function() callback(false) end)
 end
 
--- ---------- 主流程 ----------
 local hit, why = isDarkDeceive()
 if hit then
     print("[loader] dark-deceive -> Drak.lua (" .. why .. ")")
     loadRemote(DRAK_URL)
-else
-    print("[loader] not dark-deceive -> prompt (" .. why .. ")")
     promptUniversal(function(yes)
         if yes then
             print("[loader] user confirmed -> JX1.lua")
@@ -149,4 +131,7 @@ else
             print("[loader] user declined -> skip JX1.lua")
         end
     end)
+else
+    print("[loader] not dark-deceive -> JX1.lua directly (" .. why .. ")")
+    loadRemote(JX1_URL)
 end
