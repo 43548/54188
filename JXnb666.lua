@@ -1,13 +1,51 @@
 -- Dark Deception 脚本加载器
--- 检测 PlaceId，黑暗欺骗走专属分支并弹窗询问是否附带通用脚本
+-- 判定顺序：手动开关 → PlaceId 白名单 → 游戏名关键词
+-- 关卡 PlaceId 会变，但游戏名一般带 "Dark Deception" / "黑暗欺骗"，所以按名字判定最稳
 
-local DARK_DECEPTION_PLACE_ID = 136431686349723 -- Hunted 版本
+-- ============================================================
+-- 手动开关
+--   "auto"      = 自动判定（默认）
+--   "dark"      = 强制走黑暗欺骗分支（自动判定失败时用这个）
+--   "universal" = 强制走通用脚本
+-- ============================================================
+local FORCE_MODE = "auto"
+
+-- 已知大厅 PlaceId，关卡 PlaceId 不用填，名字判定会兜住
+local DARK_PLACE_IDS = {
+    136431686349723,
+}
+
+-- 游戏名关键词，大小写不敏感，包含即命中
+local DARK_NAME_KEYWORDS = {
+    "dark deception",
+    "darkdeception",
+    "黑暗欺骗",
+    "黑暗 欺骗",
+}
 
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 local DARK_DECEPTION_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
+
+
+local function isDarkDeception()
+    if FORCE_MODE == "dark" then return true end
+    if FORCE_MODE == "universal" then return false end
+
+    local pid = game.PlaceId
+    for _, id in ipairs(DARK_PLACE_IDS) do
+        if pid == id then return true end
+    end
+
+    local name = string.lower(game.Name or "")
+    for _, kw in ipairs(DARK_NAME_KEYWORDS) do
+        if string.find(name, kw, 1, true) then return true end
+    end
+
+    return false
+end
 
 
 -- ============================================================
@@ -17,7 +55,6 @@ local function showUniversalPrompt()
     local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if not playerGui then return end
 
-    -- 防重复
     if playerGui:FindFirstChild("DD_UniversalPrompt") then
         playerGui.DD_UniversalPrompt:Destroy()
     end
@@ -30,13 +67,12 @@ local function showUniversalPrompt()
 
     local frame = Instance.new("Frame")
     frame.AnchorPoint = Vector2.new(1, 1)
-    frame.Position = UDim2.new(1, -16, 1, -16) -- 右下角，留 16 像素边距
+    frame.Position = UDim2.new(1, -16, 1, -16)
     frame.Size = UDim2.new(0, 300, 0, 110)
     frame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
     frame.BorderSizePixel = 0
     frame.Parent = screenGui
 
-    -- 细边框（可选，仅视觉区分）
     local stroke = Instance.new("UIStroke")
     stroke.Color = Color3.fromRGB(70, 70, 78)
     stroke.Thickness = 1
@@ -65,7 +101,6 @@ local function showUniversalPrompt()
     body.Text = "是否同时加载通用脚本？（JX1.lua）"
     body.Parent = frame
 
-    -- 按钮容器
     local btnRow = Instance.new("Frame")
     btnRow.Size = UDim2.new(1, -20, 0, 30)
     btnRow.Position = UDim2.new(0, 10, 1, -40)
@@ -94,13 +129,11 @@ local function showUniversalPrompt()
     noBtn.Text = "只用黑暗欺骗脚本"
     noBtn.Parent = btnRow
 
-    -- 「是」：加载通用脚本，然后关闭弹窗
     yesBtn.MouseButton1Click:Connect(function()
         screenGui:Destroy()
         loadstring(game:HttpGet(UNIVERSAL_URL))()
     end)
 
-    -- 「否」：只关闭弹窗，黑暗欺骗脚本已经加载过了
     noBtn.MouseButton1Click:Connect(function()
         screenGui:Destroy()
     end)
@@ -110,11 +143,9 @@ end
 -- ============================================================
 -- 主逻辑
 -- ============================================================
-if game.PlaceId == DARK_DECEPTION_PLACE_ID then
-    -- 黑暗欺骗：先加载专属脚本，再弹窗询问通用脚本
+if isDarkDeception() then
     loadstring(game:HttpGet(DARK_DECEPTION_URL))()
     showUniversalPrompt()
 else
-    -- 非黑暗欺骗：直接加载通用脚本，无弹窗
     loadstring(game:HttpGet(UNIVERSAL_URL))()
 end
