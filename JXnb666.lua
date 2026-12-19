@@ -1,110 +1,152 @@
--- 根据游戏ID加载不同的脚本
-local DD_ID = 136431686349723
+-- loader.lua
+-- 运行位置：执行器客户端控制台 / 任意 LocalScript（loadstring 环境）
+-- 依赖：game:HttpGet、loadstring（执行器注入）；Players 服务
+-- 判定：PlaceId 精确 → game.Name 关键字 → Marketplace 官方体验名关键字
+-- 命中黑暗欺骗 → 直接 loadRemote(DRAK_URL)
+-- 未命中 → 右下角弹窗询问"是否开启通用脚本"，用户选开启才 loadRemote(JX1_URL)
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+local PLACE_ID_WHITELIST = {
+    -- 可选：黑暗欺骗体验的 PlaceId 数字填这里，留空则只靠关键字匹配
+}
+
+local KEYWORDS = {
+    "dark deception",
+    "darkdeception",
+    "黑暗欺骗",
+}
+
 local DRAK_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
-local COMMON_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
+local JX1_URL  = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 
--- 防重入锁：防止脚本内部再次调用加载器导致无限循环
-local lockKey = "__JX_LOADER_LOCK_" .. tostring(game.PlaceId)
-if getgenv()[lockKey] then
-    return
+local function nameMatches(n)
+    if type(n) ~= "string" or #n == 0 then return false end
+    local low = n:lower()
+    for _, k in ipairs(KEYWORDS) do
+        if low:find(k, 1, true) then return true end
+    end
+    return false
 end
-getgenv()[lockKey] = true
 
-local function LoadRemote(url)
-    local ok, src = pcall(function()
-        return game:HttpGet(url .. "?t=" .. tostring(os.time()))
+local function isDarkDeceive()
+    for _, id in ipairs(PLACE_ID_WHITELIST) do
+        if game.PlaceId == id then return true, "PlaceId=" .. tostring(id) end
+    end
+    if nameMatches(game.Name) then
+        return true, "game.Name=" .. game.Name
+    end
+    local ok, info = pcall(function()
+        return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId, Enum.InfoType.Game)
     end)
-    if not ok or type(src) ~= "string" or src == "" then
-        return false, "下载失败"
+    if ok and info and nameMatches(info.Name) then
+        return true, "Marketplace.Name=" .. info.Name
     end
-    local fn, parseErr = loadstring(src)
+    return false, "no match (game.Name=" .. tostring(game.Name) .. ")"
+end
+
+local function loadRemote(url)
+    local ok, src = pcall(game.HttpGet, game, url)
+    if not ok or type(src) ~= "string" or #src == 0 then
+        warn("[loader] fetch fail: " .. url .. " err=" .. tostring(src))
+        return false
+    end
+    local fn, cerr = loadstring(src)
     if not fn then
-        return false, "解析失败: " .. tostring(parseErr)
+        warn("[loader] compile fail: " .. tostring(cerr))
+        return false
     end
-    local ok2, runErr = pcall(fn)
+    local ok2, rerr = pcall(fn)
     if not ok2 then
-        return false, "执行失败: " .. tostring(runErr)
+        warn("[loader] run fail: " .. tostring(rerr))
+        return false
     end
     return true
 end
 
--- 判断是不是黑暗欺骗：大厅 ID 或之前缓存过的 GameId
-local isDark = (tonumber(game.PlaceId) == DD_ID)
-    or (getgenv().__JX_DD_GAMEID ~= nil and tonumber(game.GameId) == getgenv().__JX_DD_GAMEID)
-
-if tonumber(game.PlaceId) == DD_ID then
-    getgenv().__JX_DD_GAMEID = tonumber(game.GameId)
-end
-
-if isDark then
-    local ok, err = LoadRemote(DRAK_URL)
-    if not ok then
-        warn("[JX Loader] Drak.lua 加载失败: " .. tostring(err))
-        getgenv()[lockKey] = nil
-        return
-    end
-
-    -- 右下角弹窗：是否加载通用脚本
-    local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-    local old = pg:FindFirstChild("JX_Prompt")
-    if old then old:Destroy() end
-
+-- ---------- 右下角确认弹窗 ----------
+local function promptUniversal(callback)
     local gui = Instance.new("ScreenGui")
-    gui.Name = "JX_Prompt"
+    gui.Name = "LoaderPrompt"
     gui.ResetOnSpawn = false
-    gui.DisplayOrder = 999999
-    gui.Parent = pg
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.DisplayOrder = 999
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
     local frame = Instance.new("Frame")
-    frame.AnchorPoint = Vector2.new(1, 1)
-    frame.Position = UDim2.new(1, -16, 1, -16)
-    frame.Size = UDim2.new(0, 260, 0, 96)
-    frame.BackgroundColor3 = Color3.fromRGB(30, 34, 42)
+    frame.Size = UDim2.new(0, 300, 0, 140)
+    frame.Position = UDim2.new(1, -320, 1, -160)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
     frame.BorderSizePixel = 0
     frame.Parent = gui
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
-    local txt = Instance.new("TextLabel")
-    txt.BackgroundTransparency = 1
-    txt.Position = UDim2.new(0, 12, 0, 12)
-    txt.Size = UDim2.new(1, -24, 0, 24)
-    txt.Font = Enum.Font.GothamBold
-    txt.TextSize = 14
-    txt.TextColor3 = Color3.new(1, 1, 1)
-    txt.TextXAlignment = Enum.TextXAlignment.Left
-    txt.Text = "是否加载通用脚本？"
-    txt.Parent = frame
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(0, 170, 255)
+    stroke.Thickness = 1.5
+    stroke.Parent = frame
 
-    local function makeBtn(text, color, x, cb)
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -24, 0, 24)
+    title.Position = UDim2.new(0, 12, 0, 10)
+    title.BackgroundTransparency = 1
+    title.Text = "非黑暗欺骗服务器"
+    title.TextColor3 = Color3.fromRGB(230, 230, 240)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 14
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = frame
+
+    local body = Instance.new("TextLabel")
+    body.Size = UDim2.new(1, -24, 0, 44)
+    body.Position = UDim2.new(0, 12, 0, 36)
+    body.BackgroundTransparency = 1
+    body.Text = "是否开启通用脚本？"
+    body.TextColor3 = Color3.fromRGB(200, 200, 210)
+    body.Font = Enum.Font.Gotham
+    body.TextSize = 13
+    body.TextWrapped = true
+    body.TextXAlignment = Enum.TextXAlignment.Left
+    body.TextYAlignment = Enum.TextYAlignment.Top
+    body.Parent = frame
+
+    local function makeBtn(text, xOff, bg, cb)
         local b = Instance.new("TextButton")
-        b.Position = UDim2.new(0, x, 0, 52)
-        b.Size = UDim2.new(0, 114, 0, 32)
-        b.BackgroundColor3 = color
+        b.Size = UDim2.new(0.5, -18, 0, 34)
+        b.Position = UDim2.new(0, 12 + xOff, 1, -44)
+        b.BackgroundColor3 = bg
         b.BorderSizePixel = 0
+        b.Text = text
+        b.TextColor3 = Color3.fromRGB(240, 240, 245)
         b.Font = Enum.Font.GothamBold
         b.TextSize = 13
-        b.TextColor3 = Color3.new(1, 1, 1)
-        b.Text = text
         b.Parent = frame
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
         b.MouseButton1Click:Connect(function()
             gui:Destroy()
-            if cb then cb() end
+            cb()
         end)
+        return b
     end
 
-    makeBtn("否", Color3.fromRGB(70, 75, 85), 12)
-    makeBtn("加载", Color3.fromRGB(64, 102, 215), 134, function()
-        local ok2, err2 = LoadRemote(COMMON_URL)
-        if not ok2 then
-            warn("[JX Loader] 通用脚本加载失败: " .. tostring(err2))
+    makeBtn("开启", 0,   Color3.fromRGB(40, 140, 90), function() callback(true)  end)
+    makeBtn("关闭", 144, Color3.fromRGB(60, 60, 75),  function() callback(false) end)
+end
+
+-- ---------- 主流程 ----------
+local hit, why = isDarkDeceive()
+if hit then
+    print("[loader] dark-deceive -> Drak.lua (" .. why .. ")")
+    loadRemote(DRAK_URL)
+else
+    print("[loader] not dark-deceive -> prompt (" .. why .. ")")
+    promptUniversal(function(yes)
+        if yes then
+            print("[loader] user confirmed -> JX1.lua")
+            loadRemote(JX1_URL)
+        else
+            print("[loader] user declined -> skip JX1.lua")
         end
     end)
-else
-    -- 其他服务器：直接加载通用脚本，不弹窗
-    local ok, err = LoadRemote(COMMON_URL)
-    if not ok then
-        warn("[JX Loader] 通用脚本加载失败: " .. tostring(err))
-        getgenv()[lockKey] = nil
-    end
 end
