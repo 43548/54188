@@ -1,35 +1,33 @@
--- Dark Deception 脚本加载器（宇宙 ID 版）
--- 判定顺序：手动开关 → 宇宙ID(game.GameId) → 大厅PlaceId → game.Name 关键词
---          → 开发者 ID → Marketplace 官方体验名
--- 关卡 1~6 的 PlaceId 会变，但 game.GameId（宇宙 ID）所有关卡相同，必中
+-- 多游戏脚本加载器（宇宙 ID 版：黑暗欺骗 + 森林中的99夜 + 通用脚本）
+-- 判定顺序：手动开关 → 宇宙ID(game.GameId) → PlaceId → CreatorId → game.Name 关键词 → Marketplace 官方名
+-- 命中特殊游戏 → 加载对应脚本 + 右下角询问是否加载通用脚本
+-- 未命中任一特殊游戏 → 直接加载通用脚本
 
 -- ============================================================
 -- 手动开关
 --   "auto"      = 自动判定（默认）
 --   "dark"      = 强制走黑暗欺骗分支
+--   "nights"    = 强制走森林中的99夜分支
 --   "universal" = 强制走通用脚本
 -- ============================================================
 local FORCE_MODE = "auto"
 
--- 大厅 PlaceId（用来反查宇宙 ID，也可以直接填宇宙 ID 到 DARK_UNIVERSE_IDS）
+-- ============================================================
+-- 黑暗欺骗配置
+-- ============================================================
 local DARK_HALL_PLACE_ID = 136431686349723
 
--- 已知宇宙 ID（game.GameId）；留空时脚本自动通过大厅 PlaceId 调 API 解析
--- 若你知道具体数字，也可以直接填: { 你的宇宙ID }
 local DARK_UNIVERSE_IDS = {
+    -- 留空时自动用 DARK_HALL_PLACE_ID 反查并缓存
 }
 
--- 已知大厅 PlaceId
 local DARK_PLACE_IDS = {
     136431686349723,
 }
 
--- 可选：开发者 ID 白名单（同一开发者所有关卡通用）
 local DARK_CREATOR_IDS = {
-    -- 获取方式：在大厅控制台 print(game.CreatorId)，填数字
 }
 
--- 游戏名关键词，大小写不敏感，包含即命中
 local DARK_NAME_KEYWORDS = {
     "dark deception",
     "darkdeception",
@@ -38,8 +36,43 @@ local DARK_NAME_KEYWORDS = {
     "黑暗 欺骗",
 }
 
+-- ============================================================
+-- 森林中的99夜配置
+-- NIGHTS_HALL_PLACE_ID 填大厅/主体验 PlaceId 可走单接口反查；
+-- 留 0 时自动用搜索接口按体验名抓 universeId / rootPlaceId 列表。
+-- 也可以直接填已知宇宙 ID 到 NIGHTS_UNIVERSE_IDS（game.GameId）。
+-- ============================================================
+local NIGHTS_HALL_PLACE_ID = 0
+
+local NIGHTS_UNIVERSE_IDS = {
+    -- 可选：直接填 99夜的宇宙 ID（game.GameId），填了就跳过网络解析
+}
+
+local NIGHTS_PLACE_IDS = {
+    -- 可选：填 99夜的大厅/关卡 PlaceId
+}
+
+local NIGHTS_CREATOR_IDS = {
+    -- 可选：开发者 ID
+}
+
+local NIGHTS_NAME_KEYWORDS = {
+    "99 nights",
+    "99nights",
+    "99_nights",
+    "99 night",
+    "99 nights in the forest",
+    "森林中的99夜",
+    "99夜",
+    "99 夜",
+}
+
+-- ============================================================
+-- 脚本地址
+-- ============================================================
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 local DARK_DECEPTION_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
+local NIGHTS_URL = "https://raw.githubusercontent.com/43548/99days/refs/heads/main/99JX.lua"
 
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -60,8 +93,18 @@ local function matchKeywords(text, kws)
     return false
 end
 
--- 用大厅 PlaceId 反查宇宙 ID（结果缓存到 DARK_UNIVERSE_IDS）
-local function resolveUniverseId()
+local function getGameInfo(id)
+    local ok, info = pcall(function()
+        return MarketplaceService:GetProductInfo(id, Enum.InfoType.Game)
+    end)
+    if ok then return info end
+    return nil
+end
+
+-- ============================================================
+-- 黑暗欺骗：用大厅 PlaceId 反查宇宙 ID
+-- ============================================================
+local function resolveDarkUniverseId()
     if #DARK_UNIVERSE_IDS > 0 then return DARK_UNIVERSE_IDS[1] end
 
     local endpoints = {
@@ -84,40 +127,98 @@ local function resolveUniverseId()
     return nil
 end
 
-local function getGameInfo(id)
-    local ok, info = pcall(function()
-        return MarketplaceService:GetProductInfo(id, Enum.InfoType.Game)
-    end)
-    if ok then return info end
-    return nil
+-- ============================================================
+-- 森林中的99夜：解析宇宙 ID（game.GameId）与 PlaceId 并缓存
+-- ============================================================
+local nightsResolved = false
+
+local function resolveNightsIds()
+    if nightsResolved then return end
+    nightsResolved = true
+
+    if #NIGHTS_UNIVERSE_IDS > 0 or #NIGHTS_PLACE_IDS > 0 then
+        return
+    end
+
+    local endpoints = {}
+
+    if NIGHTS_HALL_PLACE_ID and NIGHTS_HALL_PLACE_ID > 0 then
+        table.insert(endpoints, "https://apis.roblox.com/universes/v1/places/" .. NIGHTS_HALL_PLACE_ID .. "/universe")
+        table.insert(endpoints, "https://games.roblox.com/v1/games/multiget-place-details?placeIds=" .. NIGHTS_HALL_PLACE_ID)
+    end
+
+    -- Roblox 搜索接口：抓 99 Nights in the Forest 的 universeId / rootPlaceId
+    table.insert(endpoints, "https://apis.roblox.com/search-api/omni-search?searchQuery=99%20Nights%20in%20the%20Forest&pageToken=&sessionId=1&pageType=all")
+    table.insert(endpoints, "https://games.roblox.com/v1/games/list?model.keyword=99%20Nights%20in%20the%20Forest&model.maxRows=15")
+
+    local seen = {}
+
+    for _, url in ipairs(endpoints) do
+        local ok, body = pcall(function()
+            return game:HttpGet(url)
+        end)
+
+        if ok and type(body) == "string" and #body > 0 then
+            for idStr in string.gmatch(body, '"universeId"%s*:%s*(%d+)') do
+                local n = tonumber(idStr)
+                if n and n > 0 and not seen["u" .. n] then
+                    seen["u" .. n] = true
+                    table.insert(NIGHTS_UNIVERSE_IDS, n)
+                end
+            end
+
+            for idStr in string.gmatch(body, '"rootPlaceId"%s*:%s*(%d+)') do
+                local n = tonumber(idStr)
+                if n and n > 0 and not seen["p" .. n] then
+                    seen["p" .. n] = true
+                    table.insert(NIGHTS_PLACE_IDS, n)
+                end
+            end
+        end
+    end
+
+    -- 搜索接口若未给 universeId，但给了 rootPlaceId，可逐个反查 universeId 兜底
+    if #NIGHTS_UNIVERSE_IDS == 0 and #NIGHTS_PLACE_IDS > 0 then
+        for _, pid in ipairs(NIGHTS_PLACE_IDS) do
+            local url = "https://apis.roblox.com/universes/v1/places/" .. pid .. "/universe"
+            local ok, body = pcall(function()
+                return game:HttpGet(url)
+            end)
+            if ok and type(body) == "string" then
+                local uid = tonumber(string.match(body, '"universeId"%s*:%s*(%d+)'))
+                if uid and uid > 0 and not seen["u" .. uid] then
+                    seen["u" .. uid] = true
+                    table.insert(NIGHTS_UNIVERSE_IDS, uid)
+                end
+            end
+        end
+    end
 end
 
+-- ============================================================
+-- 判定函数
+-- ============================================================
 local function isDarkDeception()
     if FORCE_MODE == "dark" then return true end
-    if FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
 
-    -- 1. 宇宙 ID 匹配（所有关卡共用）
-    local uid = resolveUniverseId()
+    local uid = resolveDarkUniverseId()
     if uid and game.GameId == uid then
         return true
     end
 
-    -- 2. 大厅 PlaceId 精确匹配
     for _, id in ipairs(DARK_PLACE_IDS) do
         if game.PlaceId == id then return true end
     end
 
-    -- 3. game.Name 关键词
     if matchKeywords(game.Name, DARK_NAME_KEYWORDS) then return true end
 
-    -- 4. 开发者 ID 白名单
     if #DARK_CREATOR_IDS > 0 and game.CreatorId then
         for _, id in ipairs(DARK_CREATOR_IDS) do
             if game.CreatorId == id then return true end
         end
     end
 
-    -- 5. Marketplace 官方体验名（传宇宙 ID；失败再用大厅 PlaceId 兜底）
     local info = getGameInfo(game.GameId) or getGameInfo(DARK_HALL_PLACE_ID)
     if info and matchKeywords(info.Name, DARK_NAME_KEYWORDS) then
         return true
@@ -126,11 +227,54 @@ local function isDarkDeception()
     return false
 end
 
+local function is99Nights()
+    if FORCE_MODE == "nights" then return true end
+    if FORCE_MODE == "dark" or FORCE_MODE == "universal" then return false end
+
+    resolveNightsIds()
+
+    -- 1. 宇宙 ID 直接比对（game.GameId 就是 Universe ID）
+    for _, uid in ipairs(NIGHTS_UNIVERSE_IDS) do
+        if game.GameId == uid then
+            return true
+        end
+    end
+
+    -- 2. PlaceId 匹配
+    for _, pid in ipairs(NIGHTS_PLACE_IDS) do
+        if game.PlaceId == pid then
+            return true
+        end
+    end
+
+    -- 3. 开发者 ID 白名单
+    if #NIGHTS_CREATOR_IDS > 0 and game.CreatorId then
+        for _, cid in ipairs(NIGHTS_CREATOR_IDS) do
+            if game.CreatorId == cid then
+                return true
+            end
+        end
+    end
+
+    -- 4. game.Name 关键词
+    if matchKeywords(game.Name, NIGHTS_NAME_KEYWORDS) then
+        return true
+    end
+
+    -- 5. Marketplace 官方体验名（传 Universe ID / PlaceId 兜底）
+    local info = getGameInfo(game.GameId) or getGameInfo(game.PlaceId)
+    if info and matchKeywords(info.Name, NIGHTS_NAME_KEYWORDS) then
+        return true
+    end
+
+    return false
+end
+
 
 -- ============================================================
--- 右下角询问弹窗（仅黑暗欺骗分支使用）
+-- 右下角询问弹窗
 -- ============================================================
-local function showUniversalPrompt()
+local function showUniversalPrompt(scriptLabel)
     local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if not playerGui then return end
 
@@ -165,7 +309,7 @@ local function showUniversalPrompt()
     title.TextSize = 14
     title.TextColor3 = Color3.fromRGB(235, 235, 240)
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Text = "脚本已加载"
+    title.Text = (scriptLabel or "脚本") .. "已加载"
     title.Parent = frame
 
     local body = Instance.new("TextLabel")
@@ -222,13 +366,19 @@ end
 -- ============================================================
 -- 主逻辑
 -- ============================================================
-local hit = isDarkDeception()
-print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s",
-    hit and "dark" or "universal", tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name)))
+local hitDark = isDarkDeception()
+local hitNights = (not hitDark) and is99Nights()
 
-if hit then
+local modeLabel = hitDark and "dark" or (hitNights and "nights" or "universal")
+print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s NightsUIDs=%d",
+    modeLabel, tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name), #NIGHTS_UNIVERSE_IDS))
+
+if hitDark then
     loadstring(game:HttpGet(DARK_DECEPTION_URL))()
-    showUniversalPrompt()
+    showUniversalPrompt("黑暗欺骗脚本")
+elseif hitNights then
+    loadstring(game:HttpGet(NIGHTS_URL))()
+    showUniversalPrompt("森林中的99夜脚本")
 else
     loadstring(game:HttpGet(UNIVERSAL_URL))()
 end
