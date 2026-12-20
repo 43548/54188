@@ -1,25 +1,32 @@
--- Dark Deception 脚本加载器
--- 判定顺序：手动开关 → PlaceId 白名单 → CreatorId 白名单 → game.Name 关键词
---          → Marketplace 官方体验名 → Creator 关键词
--- 关卡 PlaceId 会变，但同一 universe 下 CreatorId 和官方体验名不变，这两层负责兜住
+-- Dark Deception 脚本加载器（宇宙 ID 版）
+-- 判定顺序：手动开关 → 宇宙ID(game.GameId) → 大厅PlaceId → game.Name 关键词
+--          → 开发者 ID → Marketplace 官方体验名
+-- 关卡 1~6 的 PlaceId 会变，但 game.GameId（宇宙 ID）所有关卡相同，必中
 
 -- ============================================================
 -- 手动开关
 --   "auto"      = 自动判定（默认）
---   "dark"      = 强制走黑暗欺骗分支（自动判定失败时用这个）
+--   "dark"      = 强制走黑暗欺骗分支
 --   "universal" = 强制走通用脚本
 -- ============================================================
 local FORCE_MODE = "auto"
 
--- 已知大厅 PlaceId；关卡 PlaceId 不用填，后面 CreatorId / Marketplace 会兜住
+-- 大厅 PlaceId（用来反查宇宙 ID，也可以直接填宇宙 ID 到 DARK_UNIVERSE_IDS）
+local DARK_HALL_PLACE_ID = 136431686349723
+
+-- 已知宇宙 ID（game.GameId）；留空时脚本自动通过大厅 PlaceId 调 API 解析
+-- 若你知道具体数字，也可以直接填: { 你的宇宙ID }
+local DARK_UNIVERSE_IDS = {
+}
+
+-- 已知大厅 PlaceId
 local DARK_PLACE_IDS = {
     136431686349723,
 }
 
--- 可选：大厅的 CreatorId，填了以后所有关卡自动命中（同一 universe 共享）
--- 获取方式：大厅里控制台执行 print(game.CreatorId)，把数字填进来
+-- 可选：开发者 ID 白名单（同一开发者所有关卡通用）
 local DARK_CREATOR_IDS = {
-    -- 例如 1234567890,
+    -- 获取方式：在大厅控制台 print(game.CreatorId)，填数字
 }
 
 -- 游戏名关键词，大小写不敏感，包含即命中
@@ -29,12 +36,6 @@ local DARK_NAME_KEYWORDS = {
     "dark_deception",
     "黑暗欺骗",
     "黑暗 欺骗",
-}
-
--- 可选：开发者名关键词兜底（Marketplace Creator.Name）
--- 不确定就去掉这一行，或在大厅诊断打印 info.Creator.Name 后填真实值
-local DARK_CREATOR_KEYWORDS = {
-    "gloo",
 }
 
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
@@ -59,9 +60,33 @@ local function matchKeywords(text, kws)
     return false
 end
 
-local function getGameInfo()
+-- 用大厅 PlaceId 反查宇宙 ID（结果缓存到 DARK_UNIVERSE_IDS）
+local function resolveUniverseId()
+    if #DARK_UNIVERSE_IDS > 0 then return DARK_UNIVERSE_IDS[1] end
+
+    local endpoints = {
+        "https://apis.roblox.com/universes/v1/places/" .. DARK_HALL_PLACE_ID .. "/universe",
+        "https://games.roblox.com/v1/games/multiget-place-details?placeIds=" .. DARK_HALL_PLACE_ID,
+    }
+
+    for _, url in ipairs(endpoints) do
+        local ok, body = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(body) == "string" then
+            local id = tonumber(string.match(body, '"universeId"%s*:%s*(%d+)'))
+            if id then
+                table.insert(DARK_UNIVERSE_IDS, id)
+                return id
+            end
+        end
+    end
+    return nil
+end
+
+local function getGameInfo(id)
     local ok, info = pcall(function()
-        return MarketplaceService:GetProductInfo(game.PlaceId, Enum.InfoType.Game)
+        return MarketplaceService:GetProductInfo(id, Enum.InfoType.Game)
     end)
     if ok then return info end
     return nil
@@ -71,28 +96,31 @@ local function isDarkDeception()
     if FORCE_MODE == "dark" then return true end
     if FORCE_MODE == "universal" then return false end
 
-    -- 1. PlaceId 白名单（大厅精确命中）
+    -- 1. 宇宙 ID 匹配（所有关卡共用）
+    local uid = resolveUniverseId()
+    if uid and game.GameId == uid then
+        return true
+    end
+
+    -- 2. 大厅 PlaceId 精确匹配
     for _, id in ipairs(DARK_PLACE_IDS) do
         if game.PlaceId == id then return true end
     end
 
-    -- 2. CreatorId 白名单（同 universe 所有关卡共用）
+    -- 3. game.Name 关键词
+    if matchKeywords(game.Name, DARK_NAME_KEYWORDS) then return true end
+
+    -- 4. 开发者 ID 白名单
     if #DARK_CREATOR_IDS > 0 and game.CreatorId then
         for _, id in ipairs(DARK_CREATOR_IDS) do
             if game.CreatorId == id then return true end
         end
     end
 
-    -- 3. game.Name 关键词（大厅 / 部分关卡名里带 Dark Deception 时命中）
-    if matchKeywords(game.Name, DARK_NAME_KEYWORDS) then return true end
-
-    -- 4. Marketplace 官方体验名 + 开发者名兜底
-    local info = getGameInfo()
-    if info then
-        if matchKeywords(info.Name, DARK_NAME_KEYWORDS) then return true end
-        if info.Creator and matchKeywords(info.Creator.Name, DARK_CREATOR_KEYWORDS) then
-            return true
-        end
+    -- 5. Marketplace 官方体验名（传宇宙 ID；失败再用大厅 PlaceId 兜底）
+    local info = getGameInfo(game.GameId) or getGameInfo(DARK_HALL_PLACE_ID)
+    if info and matchKeywords(info.Name, DARK_NAME_KEYWORDS) then
+        return true
     end
 
     return false
@@ -149,7 +177,7 @@ local function showUniversalPrompt()
     body.TextColor3 = Color3.fromRGB(170, 170, 180)
     body.TextXAlignment = Enum.TextXAlignment.Left
     body.TextWrapped = true
-    body.Text = "是否加载通用脚本？"
+    body.Text = "是否加载通用脚本😎"
     body.Parent = frame
 
     local btnRow = Instance.new("Frame")
@@ -177,7 +205,7 @@ local function showUniversalPrompt()
     noBtn.Font = Enum.Font.GothamBold
     noBtn.TextSize = 13
     noBtn.TextColor3 = Color3.fromRGB(220, 220, 225)
-    noBtn.Text = "否"
+    noBtn.Text = "拒绝"
     noBtn.Parent = btnRow
 
     yesBtn.MouseButton1Click:Connect(function()
@@ -194,7 +222,11 @@ end
 -- ============================================================
 -- 主逻辑
 -- ============================================================
-if isDarkDeception() then
+local hit = isDarkDeception()
+print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s",
+    hit and "dark" or "universal", tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name)))
+
+if hit then
     loadstring(game:HttpGet(DARK_DECEPTION_URL))()
     showUniversalPrompt()
 else
