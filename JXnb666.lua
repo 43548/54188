@@ -1,6 +1,7 @@
 -- Dark Deception 脚本加载器
--- 判定顺序：手动开关 → PlaceId 白名单 → 游戏名关键词
--- 关卡 PlaceId 会变，但游戏名一般带 "Dark Deception" / "黑暗欺骗"，所以按名字判定最稳
+-- 判定顺序：手动开关 → PlaceId 白名单 → CreatorId 白名单 → game.Name 关键词
+--          → Marketplace 官方体验名 → Creator 关键词
+-- 关卡 PlaceId 会变，但同一 universe 下 CreatorId 和官方体验名不变，这两层负责兜住
 
 -- ============================================================
 -- 手动开关
@@ -10,38 +11,88 @@
 -- ============================================================
 local FORCE_MODE = "auto"
 
--- 已知大厅 PlaceId，关卡 PlaceId 不用填，名字判定会兜住
+-- 已知大厅 PlaceId；关卡 PlaceId 不用填，后面 CreatorId / Marketplace 会兜住
 local DARK_PLACE_IDS = {
     136431686349723,
+}
+
+-- 可选：大厅的 CreatorId，填了以后所有关卡自动命中（同一 universe 共享）
+-- 获取方式：大厅里控制台执行 print(game.CreatorId)，把数字填进来
+local DARK_CREATOR_IDS = {
+    -- 例如 1234567890,
 }
 
 -- 游戏名关键词，大小写不敏感，包含即命中
 local DARK_NAME_KEYWORDS = {
     "dark deception",
     "darkdeception",
+    "dark_deception",
     "黑暗欺骗",
     "黑暗 欺骗",
+}
+
+-- 可选：开发者名关键词兜底（Marketplace Creator.Name）
+-- 不确定就去掉这一行，或在大厅诊断打印 info.Creator.Name 后填真实值
+local DARK_CREATOR_KEYWORDS = {
+    "gloo",
 }
 
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 local DARK_DECEPTION_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
 
 local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
 local LocalPlayer = Players.LocalPlayer
 
+local function lower(s)
+    return string.lower(tostring(s or ""))
+end
+
+local function matchKeywords(text, kws)
+    local low = lower(text)
+    if low == "" then return false end
+    for _, kw in ipairs(kws) do
+        if string.find(low, lower(kw), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function getGameInfo()
+    local ok, info = pcall(function()
+        return MarketplaceService:GetProductInfo(game.PlaceId, Enum.InfoType.Game)
+    end)
+    if ok then return info end
+    return nil
+end
 
 local function isDarkDeception()
     if FORCE_MODE == "dark" then return true end
     if FORCE_MODE == "universal" then return false end
 
-    local pid = game.PlaceId
+    -- 1. PlaceId 白名单（大厅精确命中）
     for _, id in ipairs(DARK_PLACE_IDS) do
-        if pid == id then return true end
+        if game.PlaceId == id then return true end
     end
 
-    local name = string.lower(game.Name or "")
-    for _, kw in ipairs(DARK_NAME_KEYWORDS) do
-        if string.find(name, kw, 1, true) then return true end
+    -- 2. CreatorId 白名单（同 universe 所有关卡共用）
+    if #DARK_CREATOR_IDS > 0 and game.CreatorId then
+        for _, id in ipairs(DARK_CREATOR_IDS) do
+            if game.CreatorId == id then return true end
+        end
+    end
+
+    -- 3. game.Name 关键词（大厅 / 部分关卡名里带 Dark Deception 时命中）
+    if matchKeywords(game.Name, DARK_NAME_KEYWORDS) then return true end
+
+    -- 4. Marketplace 官方体验名 + 开发者名兜底
+    local info = getGameInfo()
+    if info then
+        if matchKeywords(info.Name, DARK_NAME_KEYWORDS) then return true end
+        if info.Creator and matchKeywords(info.Creator.Name, DARK_CREATOR_KEYWORDS) then
+            return true
+        end
     end
 
     return false
@@ -86,7 +137,7 @@ local function showUniversalPrompt()
     title.TextSize = 14
     title.TextColor3 = Color3.fromRGB(235, 235, 240)
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Text = "黑暗欺骗脚本已加载"
+    title.Text = "脚本已加载"
     title.Parent = frame
 
     local body = Instance.new("TextLabel")
@@ -98,7 +149,7 @@ local function showUniversalPrompt()
     body.TextColor3 = Color3.fromRGB(170, 170, 180)
     body.TextXAlignment = Enum.TextXAlignment.Left
     body.TextWrapped = true
-    body.Text = "是否同时加载通用脚本？（JX1.lua）"
+    body.Text = "是否加载通用脚本？"
     body.Parent = frame
 
     local btnRow = Instance.new("Frame")
@@ -115,7 +166,7 @@ local function showUniversalPrompt()
     yesBtn.Font = Enum.Font.GothamBold
     yesBtn.TextSize = 13
     yesBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    yesBtn.Text = "加载通用脚本"
+    yesBtn.Text = "加载"
     yesBtn.Parent = btnRow
 
     local noBtn = Instance.new("TextButton")
@@ -126,7 +177,7 @@ local function showUniversalPrompt()
     noBtn.Font = Enum.Font.GothamBold
     noBtn.TextSize = 13
     noBtn.TextColor3 = Color3.fromRGB(220, 220, 225)
-    noBtn.Text = "只用黑暗欺骗脚本"
+    noBtn.Text = "否"
     noBtn.Parent = btnRow
 
     yesBtn.MouseButton1Click:Connect(function()
