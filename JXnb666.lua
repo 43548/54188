@@ -1,4 +1,4 @@
--- 多游戏脚本加载器（宇宙 ID 版：黑暗欺骗 + 森林中的99夜 + 通用脚本）
+-- 多游戏脚本加载器（宇宙 ID 版：黑暗欺骗 + 速度传奇 + 森林中的99夜 + 通用脚本）
 -- 判定顺序：手动开关 → 宇宙ID(game.GameId) → PlaceId → CreatorId → game.Name 关键词 → Marketplace 官方名
 -- 命中特殊游戏 → 加载对应脚本 + 右下角询问是否加载通用脚本
 -- 未命中任一特殊游戏 → 直接加载通用脚本
@@ -7,6 +7,7 @@
 -- 手动开关
 --   "auto"      = 自动判定（默认）
 --   "dark"      = 强制走黑暗欺骗分支
+--   "speed"     = 强制走速度传奇分支
 --   "nights"    = 强制走森林中的99夜分支
 --   "universal" = 强制走通用脚本
 -- ============================================================
@@ -34,6 +35,30 @@ local DARK_NAME_KEYWORDS = {
     "dark_deception",
     "黑暗欺骗",
     "黑暗 欺骗",
+}
+
+-- ============================================================
+-- 速度传奇（Legends of Speed）配置
+-- ============================================================
+local SPEED_HALL_PLACE_ID = 3101667897
+
+local SPEED_UNIVERSE_IDS = {
+    -- 留空时自动用 SPEED_HALL_PLACE_ID 反查并缓存
+}
+
+local SPEED_PLACE_IDS = {
+    3101667897,
+}
+
+local SPEED_CREATOR_IDS = {
+}
+
+local SPEED_NAME_KEYWORDS = {
+    "legends of speed",
+    "legendsofspeed",
+    "legends_of_speed",
+    "legend of speed",
+    "速度传奇",
 }
 
 -- ============================================================
@@ -72,6 +97,7 @@ local NIGHTS_NAME_KEYWORDS = {
 -- ============================================================
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 local DARK_DECEPTION_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
+local SPEED_URL = "https://raw.githubusercontent.com/43548/Legends-Of-Speed/refs/heads/main/Legends.lua"
 local NIGHTS_URL = "https://raw.githubusercontent.com/43548/99days/refs/heads/main/99JX.lua"
 
 local Players = game:GetService("Players")
@@ -102,14 +128,14 @@ local function getGameInfo(id)
 end
 
 -- ============================================================
--- 黑暗欺骗：用大厅 PlaceId 反查宇宙 ID
+-- 通用：用大厅 PlaceId 反查宇宙 ID
 -- ============================================================
-local function resolveDarkUniverseId()
-    if #DARK_UNIVERSE_IDS > 0 then return DARK_UNIVERSE_IDS[1] end
+local function resolveUniverseIdByPlace(placeId, cacheTable)
+    if cacheTable and #cacheTable > 0 then return cacheTable[1] end
 
     local endpoints = {
-        "https://apis.roblox.com/universes/v1/places/" .. DARK_HALL_PLACE_ID .. "/universe",
-        "https://games.roblox.com/v1/games/multiget-place-details?placeIds=" .. DARK_HALL_PLACE_ID,
+        "https://apis.roblox.com/universes/v1/places/" .. placeId .. "/universe",
+        "https://games.roblox.com/v1/games/multiget-place-details?placeIds=" .. placeId,
     }
 
     for _, url in ipairs(endpoints) do
@@ -119,12 +145,26 @@ local function resolveDarkUniverseId()
         if ok and type(body) == "string" then
             local id = tonumber(string.match(body, '"universeId"%s*:%s*(%d+)'))
             if id then
-                table.insert(DARK_UNIVERSE_IDS, id)
+                if cacheTable then table.insert(cacheTable, id) end
                 return id
             end
         end
     end
     return nil
+end
+
+-- ============================================================
+-- 黑暗欺骗：反查宇宙 ID
+-- ============================================================
+local function resolveDarkUniverseId()
+    return resolveUniverseIdByPlace(DARK_HALL_PLACE_ID, DARK_UNIVERSE_IDS)
+end
+
+-- ============================================================
+-- 速度传奇：反查宇宙 ID
+-- ============================================================
+local function resolveSpeedUniverseId()
+    return resolveUniverseIdByPlace(SPEED_HALL_PLACE_ID, SPEED_UNIVERSE_IDS)
 end
 
 -- ============================================================
@@ -147,7 +187,6 @@ local function resolveNightsIds()
         table.insert(endpoints, "https://games.roblox.com/v1/games/multiget-place-details?placeIds=" .. NIGHTS_HALL_PLACE_ID)
     end
 
-    -- Roblox 搜索接口：抓 99 Nights in the Forest 的 universeId / rootPlaceId
     table.insert(endpoints, "https://apis.roblox.com/search-api/omni-search?searchQuery=99%20Nights%20in%20the%20Forest&pageToken=&sessionId=1&pageType=all")
     table.insert(endpoints, "https://games.roblox.com/v1/games/list?model.keyword=99%20Nights%20in%20the%20Forest&model.maxRows=15")
 
@@ -177,19 +216,12 @@ local function resolveNightsIds()
         end
     end
 
-    -- 搜索接口若未给 universeId，但给了 rootPlaceId，可逐个反查 universeId 兜底
     if #NIGHTS_UNIVERSE_IDS == 0 and #NIGHTS_PLACE_IDS > 0 then
         for _, pid in ipairs(NIGHTS_PLACE_IDS) do
-            local url = "https://apis.roblox.com/universes/v1/places/" .. pid .. "/universe"
-            local ok, body = pcall(function()
-                return game:HttpGet(url)
-            end)
-            if ok and type(body) == "string" then
-                local uid = tonumber(string.match(body, '"universeId"%s*:%s*(%d+)'))
-                if uid and uid > 0 and not seen["u" .. uid] then
-                    seen["u" .. uid] = true
-                    table.insert(NIGHTS_UNIVERSE_IDS, uid)
-                end
+            local uid = resolveUniverseIdByPlace(pid, nil)
+            if uid and uid > 0 and not seen["u" .. uid] then
+                seen["u" .. uid] = true
+                table.insert(NIGHTS_UNIVERSE_IDS, uid)
             end
         end
     end
@@ -200,7 +232,7 @@ end
 -- ============================================================
 local function isDarkDeception()
     if FORCE_MODE == "dark" then return true end
-    if FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "speed" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
 
     local uid = resolveDarkUniverseId()
     if uid and game.GameId == uid then
@@ -227,27 +259,53 @@ local function isDarkDeception()
     return false
 end
 
+local function isLegendsOfSpeed()
+    if FORCE_MODE == "speed" then return true end
+    if FORCE_MODE == "dark" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+
+    local uid = resolveSpeedUniverseId()
+    if uid and game.GameId == uid then
+        return true
+    end
+
+    for _, id in ipairs(SPEED_PLACE_IDS) do
+        if game.PlaceId == id then return true end
+    end
+
+    if matchKeywords(game.Name, SPEED_NAME_KEYWORDS) then return true end
+
+    if #SPEED_CREATOR_IDS > 0 and game.CreatorId then
+        for _, id in ipairs(SPEED_CREATOR_IDS) do
+            if game.CreatorId == id then return true end
+        end
+    end
+
+    local info = getGameInfo(game.GameId) or getGameInfo(SPEED_HALL_PLACE_ID)
+    if info and matchKeywords(info.Name, SPEED_NAME_KEYWORDS) then
+        return true
+    end
+
+    return false
+end
+
 local function is99Nights()
     if FORCE_MODE == "nights" then return true end
-    if FORCE_MODE == "dark" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "universal" then return false end
 
     resolveNightsIds()
 
-    -- 1. 宇宙 ID 直接比对（game.GameId 就是 Universe ID）
     for _, uid in ipairs(NIGHTS_UNIVERSE_IDS) do
         if game.GameId == uid then
             return true
         end
     end
 
-    -- 2. PlaceId 匹配
     for _, pid in ipairs(NIGHTS_PLACE_IDS) do
         if game.PlaceId == pid then
             return true
         end
     end
 
-    -- 3. 开发者 ID 白名单
     if #NIGHTS_CREATOR_IDS > 0 and game.CreatorId then
         for _, cid in ipairs(NIGHTS_CREATOR_IDS) do
             if game.CreatorId == cid then
@@ -256,12 +314,10 @@ local function is99Nights()
         end
     end
 
-    -- 4. game.Name 关键词
     if matchKeywords(game.Name, NIGHTS_NAME_KEYWORDS) then
         return true
     end
 
-    -- 5. Marketplace 官方体验名（传 Universe ID / PlaceId 兜底）
     local info = getGameInfo(game.GameId) or getGameInfo(game.PlaceId)
     if info and matchKeywords(info.Name, NIGHTS_NAME_KEYWORDS) then
         return true
@@ -367,15 +423,20 @@ end
 -- 主逻辑
 -- ============================================================
 local hitDark = isDarkDeception()
-local hitNights = (not hitDark) and is99Nights()
+local hitSpeed = (not hitDark) and isLegendsOfSpeed()
+local hitNights = (not hitDark and not hitSpeed) and is99Nights()
 
-local modeLabel = hitDark and "dark" or (hitNights and "nights" or "universal")
-print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s NightsUIDs=%d",
-    modeLabel, tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name), #NIGHTS_UNIVERSE_IDS))
+local modeLabel = hitDark and "dark" or (hitSpeed and "speed" or (hitNights and "nights" or "universal"))
+print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s SpeedUIDs=%d NightsUIDs=%d",
+    modeLabel, tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name),
+    #SPEED_UNIVERSE_IDS, #NIGHTS_UNIVERSE_IDS))
 
 if hitDark then
     loadstring(game:HttpGet(DARK_DECEPTION_URL))()
     showUniversalPrompt("黑暗欺骗脚本")
+elseif hitSpeed then
+    loadstring(game:HttpGet(SPEED_URL))()
+    showUniversalPrompt("速度传奇脚本")
 elseif hitNights then
     loadstring(game:HttpGet(NIGHTS_URL))()
     showUniversalPrompt("森林中的99夜脚本")
