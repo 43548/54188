@@ -50,11 +50,22 @@ local NIGHTS_NAME_KEYWORDS = {
     "99 夜",
 }
 
+-- DOORS 检测
+local DOORS_HALL_PLACE_ID = 6516141723
+local DOORS_UNIVERSE_IDS = {}
+local DOORS_PLACE_IDS = { 6516141723 }
+local DOORS_CREATOR_IDS = {}
+local DOORS_NAME_KEYWORDS = {
+    "doors",
+    "doors 👁",
+}
+
 local UNIVERSAL_URL = "https://raw.githubusercontent.com/43548/7891/refs/heads/main/JX1.lua"
 local DARK_DECEPTION_URL = "https://raw.githubusercontent.com/43548/-/refs/heads/main/Drak.lua"
 local SPEED_URL = "https://raw.githubusercontent.com/43548/Legends-Of-Speed/refs/heads/main/Legends.lua"
 local POWER_URL = "https://raw.githubusercontent.com/43548/liliang/refs/heads/main/666.lua"
 local NIGHTS_URL = "https://raw.githubusercontent.com/43548/99days/refs/heads/main/99JX.lua"
+local DOORS_URL = "https://raw.githubusercontent.com/43548/men/refs/heads/main/door.lua"
 
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -116,6 +127,10 @@ local function resolvePowerUniverseId()
     return resolveUniverseIdByPlace(POWER_HALL_PLACE_ID, POWER_UNIVERSE_IDS)
 end
 
+local function resolveDoorsUniverseId()
+    return resolveUniverseIdByPlace(DOORS_HALL_PLACE_ID, DOORS_UNIVERSE_IDS)
+end
+
 local nightsResolved = false
 local function resolveNightsIds()
     if nightsResolved then return end
@@ -165,7 +180,7 @@ end
 
 local function isDarkDeception()
     if FORCE_MODE == "dark" then return true end
-    if FORCE_MODE == "speed" or FORCE_MODE == "power" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "speed" or FORCE_MODE == "power" or FORCE_MODE == "nights" or FORCE_MODE == "doors" or FORCE_MODE == "universal" then return false end
     local uid = resolveDarkUniverseId()
     if uid and game.GameId == uid then return true end
     for _, id in ipairs(DARK_PLACE_IDS) do
@@ -184,7 +199,7 @@ end
 
 local function isLegendsOfSpeed()
     if FORCE_MODE == "speed" then return true end
-    if FORCE_MODE == "dark" or FORCE_MODE == "power" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "dark" or FORCE_MODE == "power" or FORCE_MODE == "nights" or FORCE_MODE == "doors" or FORCE_MODE == "universal" then return false end
     local uid = resolveSpeedUniverseId()
     if uid and game.GameId == uid then return true end
     for _, id in ipairs(SPEED_PLACE_IDS) do
@@ -203,7 +218,7 @@ end
 
 local function isMuscleLegends()
     if FORCE_MODE == "power" then return true end
-    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "nights" or FORCE_MODE == "doors" or FORCE_MODE == "universal" then return false end
     local uid = resolvePowerUniverseId()
     if uid and game.GameId == uid then return true end
     for _, id in ipairs(POWER_PLACE_IDS) do
@@ -222,7 +237,7 @@ end
 
 local function is99Nights()
     if FORCE_MODE == "nights" then return true end
-    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "power" or FORCE_MODE == "universal" then return false end
+    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "power" or FORCE_MODE == "doors" or FORCE_MODE == "universal" then return false end
     resolveNightsIds()
     for _, uid in ipairs(NIGHTS_UNIVERSE_IDS) do
         if game.GameId == uid then return true end
@@ -238,6 +253,25 @@ local function is99Nights()
     if matchKeywords(game.Name, NIGHTS_NAME_KEYWORDS) then return true end
     local info = getGameInfo(game.GameId) or getGameInfo(game.PlaceId)
     if info and matchKeywords(info.Name, NIGHTS_NAME_KEYWORDS) then return true end
+    return false
+end
+
+local function isDoors()
+    if FORCE_MODE == "doors" then return true end
+    if FORCE_MODE == "dark" or FORCE_MODE == "speed" or FORCE_MODE == "power" or FORCE_MODE == "nights" or FORCE_MODE == "universal" then return false end
+    local uid = resolveDoorsUniverseId()
+    if uid and game.GameId == uid then return true end
+    for _, id in ipairs(DOORS_PLACE_IDS) do
+        if game.PlaceId == id then return true end
+    end
+    if matchKeywords(game.Name, DOORS_NAME_KEYWORDS) then return true end
+    if #DOORS_CREATOR_IDS > 0 and game.CreatorId then
+        for _, id in ipairs(DOORS_CREATOR_IDS) do
+            if game.CreatorId == id then return true end
+        end
+    end
+    local info = getGameInfo(game.GameId) or getGameInfo(DOORS_HALL_PLACE_ID)
+    if info and matchKeywords(info.Name, DOORS_NAME_KEYWORDS) then return true end
     return false
 end
 
@@ -322,15 +356,17 @@ local hitDark = isDarkDeception()
 local hitSpeed = (not hitDark) and isLegendsOfSpeed()
 local hitPower = (not hitDark and not hitSpeed) and isMuscleLegends()
 local hitNights = (not hitDark and not hitSpeed and not hitPower) and is99Nights()
+local hitDoors = (not hitDark and not hitSpeed and not hitPower and not hitNights) and isDoors()
 
 local modeLabel = hitDark and "dark"
     or (hitSpeed and "speed"
     or (hitPower and "power"
-    or (hitNights and "nights" or "universal")))
+    or (hitNights and "nights"
+    or (hitDoors and "doors" or "universal"))))
 
-print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s SpeedUIDs=%d PowerUIDs=%d NightsUIDs=%d",
+print(string.format("[loader] mode=%s GameId=%s PlaceId=%s Name=%s SpeedUIDs=%d PowerUIDs=%d NightsUIDs=%d DoorsUIDs=%d",
     modeLabel, tostring(game.GameId), tostring(game.PlaceId), tostring(game.Name),
-    #SPEED_UNIVERSE_IDS, #POWER_UNIVERSE_IDS, #NIGHTS_UNIVERSE_IDS))
+    #SPEED_UNIVERSE_IDS, #POWER_UNIVERSE_IDS, #NIGHTS_UNIVERSE_IDS, #DOORS_UNIVERSE_IDS))
 
 if hitDark then
     loadstring(game:HttpGet(DARK_DECEPTION_URL))()
@@ -344,6 +380,9 @@ elseif hitPower then
 elseif hitNights then
     loadstring(game:HttpGet(NIGHTS_URL))()
     showUniversalPrompt("森林中的99夜脚本")
+elseif hitDoors then
+    loadstring(game:HttpGet(DOORS_URL))()
+    showUniversalPrompt("Doors脚本")
 else
     loadstring(game:HttpGet(UNIVERSAL_URL))()
 end
